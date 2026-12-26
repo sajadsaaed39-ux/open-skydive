@@ -30,6 +30,7 @@ class _ScreenAgentScreenState
   String _status = 'يفحص أذونات الشاشة والنموذج المحلي.';
   int _steps = 0;
   String _previousResult = 'لم تنفذ أي خطوة بعد.';
+  bool _listening = false;
 
   static const int _maxSteps = 24;
 
@@ -102,6 +103,9 @@ class _ScreenAgentScreenState
     });
 
     try {
+      final tts = ref.read(textToSpeechProvider.notifier);
+      await tts.init();
+      await tts.speak('بدأت المهمة');
       await _ensureLocalVisionModel();
       await _screen.home();
       await Future<void>.delayed(const Duration(milliseconds: 900));
@@ -116,9 +120,33 @@ class _ScreenAgentScreenState
   }
 
   void _stop() {
+    final tts = ref.read(textToSpeechProvider.notifier);
+    tts.speak('توقف المساعد');
     setState(() {
       _running = false;
       _status = 'توقف الطلب بأمر المستخدم.';
+    });
+  }
+
+  Future<void> _listen() async {
+    if (_running || _listening) return;
+    setState(() {
+      _listening = true;
+      _status = 'أستمع إليك الآن.';
+    });
+    final speech = ref.read(speechToTextProvider.notifier);
+    await speech.init();
+    final text = await speech.listenOnce(timeout: Duration(seconds: 20));
+    speech.stopListening();
+    if (!mounted) return;
+    setState(() {
+      _listening = false;
+      if (text != null && text.trim().isNotEmpty) {
+        _task.text = text.trim();
+        _status = 'سمعت: $text';
+      } else {
+        _status = 'لم ألتقط تعليمات واضحة.';
+      }
     });
   }
 
@@ -216,6 +244,9 @@ class _ScreenAgentScreenState
           break;
         case 'done':
           final message = '${action['message'] ?? 'اكتملت المهمة.'}';
+          final tts = ref.read(textToSpeechProvider.notifier);
+          await tts.init();
+          await tts.speak(message);
           setState(() {
             _running = false;
             _status = message;
@@ -308,6 +339,12 @@ class _ScreenAgentScreenState
                         onPressed: _screen.openSettings,
                         child: const Text('تفعيل التحكم بالشاشة'),
                       ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _running || _listening ? null : _listen,
+                      icon: Icon(_listening ? Icons.mic : Icons.mic_none),
+                      label: Text(_listening ? 'جاري الاستماع...' : 'أعطني المهمة صوتيًا'),
+                    ),
                     const SizedBox(height: 8),
                     ElevatedButton.icon(
                       onPressed: _running ? null : _start,

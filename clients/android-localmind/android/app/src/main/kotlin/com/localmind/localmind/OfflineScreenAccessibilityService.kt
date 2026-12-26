@@ -2,6 +2,9 @@ package com.localmind.localmind
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Path
@@ -41,6 +44,7 @@ class OfflineScreenAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        startForegroundNotification()
     }
 
     override fun onDestroy() {
@@ -51,6 +55,26 @@ class OfflineScreenAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) = Unit
 
     override fun onInterrupt() = Unit
+
+    private fun startForegroundNotification() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                "open_skydive_offline",
+                "OpenSkydive Offline",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            channel.description = "يعمل مساعد الشاشة المحلي في الخلفية"
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(channel)
+            val notification = Notification.Builder(this, channel.id)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("OpenSkydive Offline")
+                .setContentText("جاهز لمهامك المحلية")
+                .setOngoing(true)
+                .build()
+            startForeground(3001, notification)
+        }
+    }
 
     fun captureScreen(result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
