@@ -319,7 +319,6 @@ class AppTheme {
         thickness: WidgetStatePropertyAll(6),
       ),
       splashFactory: InkRipple.splashFactory,
-      visualDensity: VisualDensity.adaptivePlatformDensity,
 
       // Every route in the app is pushed with MaterialPageRoute, so this is
       // where the transition is decided: a short fade-up instead of the
