@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">OpenSkydive Offline</string>
-    <string name="offline_screen_description">يحرك OpenSkydive الأزرار والإيماءات على شاشتك بعد أن تبدأ المهمة وتوافق على التطبيق الذي يعمل عليه.</string>
+    <string name="app_name">جارفس</string>
+    <string name="offline_screen_description">يسمح لجارفس برؤية شاشة الهاتف وتنفيذ النقرات والإيماءات بعد موافقتك على التشغيل.</string>
 </resources>

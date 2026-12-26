@@ -6,7 +6,7 @@ class AppConstants {
   AppConstants._();
 
   // ---------------------------------------------------------------- app info
-  static const String appName = 'OpenSkydive Offline';
+  static const String appName = 'جارفس';
 
   /// Fallback app version — used only when the real one cannot be read.
   ///
@@ -42,7 +42,7 @@ class AppConstants {
     }
   }
 
-  static const Color primaryColor = Color(0xFF6366F1);
+  static const Color primaryColor = Color(0xFF4285F4);
 
   // ------------------------------------------------------------ model storage
   /// Sub-directory (under the app documents dir) holding downloaded GGUFs.

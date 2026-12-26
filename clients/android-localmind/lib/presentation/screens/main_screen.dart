@@ -68,32 +68,32 @@ class _MainScreenState extends State<MainScreen> {
             NavigationDestination(
               icon: Icon(Icons.chat_bubble_outline),
               selectedIcon: Icon(Icons.chat_bubble),
-              label: 'Chat',
+              label: 'المحادثة',
             ),
             NavigationDestination(
               icon: Icon(Icons.smart_toy_outlined),
               selectedIcon: Icon(Icons.smart_toy),
-              label: 'Screen',
+              label: 'الشاشة',
             ),
             NavigationDestination(
               icon: Icon(Icons.psychology_outlined),
               selectedIcon: Icon(Icons.psychology),
-              label: 'Memory',
+              label: 'الذاكرة',
             ),
             NavigationDestination(
               icon: Icon(Icons.handyman_outlined),
               selectedIcon: Icon(Icons.handyman),
-              label: 'Tools',
+              label: 'الأدوات',
             ),
             NavigationDestination(
               icon: Icon(Icons.history_outlined),
               selectedIcon: Icon(Icons.history),
-              label: 'Activity',
+              label: 'النشاط',
             ),
             NavigationDestination(
               icon: Icon(Icons.settings_outlined),
               selectedIcon: Icon(Icons.settings),
-              label: 'Settings',
+              label: 'الإعدادات',
             ),
           ],
         ),

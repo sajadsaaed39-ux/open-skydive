@@ -1,4 +1,4 @@
-# OpenSkydive Offline for Android
+# Jarvis Offline for Android
 
 This build replaces the Gemini-key prototype with an open-source, on-device
 Llama/VLM app based on LocalMind (MIT). No Gemini API key is embedded or

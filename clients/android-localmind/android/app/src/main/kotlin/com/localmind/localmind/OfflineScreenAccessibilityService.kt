@@ -68,7 +68,7 @@ class OfflineScreenAccessibilityService : AccessibilityService() {
             manager.createNotificationChannel(channel)
             val notification = Notification.Builder(this, channel.id)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("OpenSkydive Offline")
+                .setContentTitle("جارفس")
                 .setContentText("جاهز لمهامك المحلية")
                 .setOngoing(true)
                 .build()

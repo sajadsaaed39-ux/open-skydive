@@ -300,7 +300,7 @@ class _ScreenAgentScreenState
     final enabledFuture = _screen.isEnabled();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('العقل على الشاشة'),
+        title: const Text('جارفس'),
       ),
       body: Padding(
         padding: const EdgeInsets.all(16),

@@ -18,6 +18,12 @@ class LocalMindApp extends StatelessWidget {
     return MaterialApp(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
+      locale: const Locale('ar'),
+      supportedLocales: const [Locale('ar'), Locale('en')],
+      builder: (context, child) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: child ?? const SizedBox.shrink(),
+      ),
       // One theme for the whole app — colours, type, shape, and component
       // defaults all live in AppTheme so no screen invents its own.
       theme: AppTheme.dark,
