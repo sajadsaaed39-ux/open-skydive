@@ -13,30 +13,28 @@ import androidx.documentfile.provider.DocumentFile
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import org.eclipse.jgit.api.CloneCommand
-import org.eclipse.jgit.api.Git
-import org.eclipse.jgit.transport.URIish
-import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
 
 class MainActivity : FlutterActivity() {
-    private val secureScreenChannel = "com.localmind.localmind/secure_screen"
-    private val screenAgentChannel = "com.localmind.localmind/screen_agent"
+    private val secureChannel = "com.localmind.localmind/secure_screen"
+    private val screenChannel = "com.localmind.localmind/screen_agent"
     private val workspaceChannel = "com.localmind.localmind/workspace"
     private val terminalChannel = "com.localmind.localmind/terminal"
     private val githubChannel = "com.localmind.localmind/github"
     private val workspaceRequestCode = 44001
     private var workspacePickerResult: MethodChannel.Result? = null
-    private val terminalExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor()
     private var terminalProcess: Process? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, secureScreenChannel)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, secureChannel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "enableSecure" -> {
@@ -59,7 +57,7 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, screenAgentChannel)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, screenChannel)
             .setMethodCallHandler { call, result ->
                 val service = OfflineScreenAccessibilityService.instance
                 when (call.method) {
@@ -125,11 +123,11 @@ class MainActivity : FlutterActivity() {
                     }
                     "getWorkspace" -> result.success(workspaceUri())
                     "clearWorkspace" -> {
-                        workspaceUri()?.let { uri ->
-                            val parsed = Uri.parse(uri)
+                        workspaceUri()?.let { uriString ->
                             try {
+                                val uri = Uri.parse(uriString)
                                 contentResolver.releasePersistableUriPermission(
-                                    parsed,
+                                    uri,
                                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                                         or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                                 )
@@ -192,8 +190,8 @@ class MainActivity : FlutterActivity() {
                                 )
                             )
                         } else {
-                            terminalExecutor.execute {
-                                val response = executeInSandbox(command)
+                            executor.execute {
+                                val response = executeInTerminal(command)
                                 runOnUiThread { result.success(response) }
                             }
                         }
@@ -205,8 +203,7 @@ class MainActivity : FlutterActivity() {
                     }
                     "reset" -> {
                         try {
-                            val sandbox = terminalDirectory()
-                            sandbox.listFiles()?.forEach { child ->
+                            terminalDirectory().listFiles()?.forEach { child ->
                                 if (child.isDirectory) child.deleteRecursively() else child.delete()
                             }
                             result.success(true)
@@ -225,7 +222,7 @@ class MainActivity : FlutterActivity() {
                     "clone" -> {
                         val repo = call.argument<String>("repo")
                         val token = call.argument<String>("token")
-                        terminalExecutor.execute {
+                        executor.execute {
                             val response = try {
                                 cloneGitHubRepository(repo, token)
                             } catch (error: Throwable) {
@@ -248,7 +245,7 @@ class MainActivity : FlutterActivity() {
                     "listFiles" -> {
                         val repo = call.argument<String>("repo")
                         try {
-                            result.success(listGitHubRepositoryFiles(repo))
+                            result.success(listGitHubFiles(repo))
                         } catch (error: Throwable) {
                             result.error("github", error.message, null)
                         }
@@ -257,7 +254,7 @@ class MainActivity : FlutterActivity() {
                         val repo = call.argument<String>("repo")
                         val path = call.argument<String>("path")
                         try {
-                            result.success(readGitHubRepositoryFile(repo, path))
+                            result.success(readGitHubFile(repo, path))
                         } catch (error: Throwable) {
                             result.error("github", error.message, null)
                         }
@@ -267,7 +264,7 @@ class MainActivity : FlutterActivity() {
                         val path = call.argument<String>("path")
                         val content = call.argument<String>("content")
                         try {
-                            result.success(writeGitHubRepositoryFile(repo, path, content))
+                            result.success(writeGitHubFile(repo, path, content))
                         } catch (error: Throwable) {
                             result.error("github", error.message, null)
                         }
@@ -276,7 +273,7 @@ class MainActivity : FlutterActivity() {
                         val repo = call.argument<String>("repo")
                         val path = call.argument<String>("path")
                         try {
-                            result.success(deleteGitHubRepositoryFile(repo, path))
+                            result.success(deleteGitHubFile(repo, path))
                         } catch (error: Throwable) {
                             result.error("github", error.message, null)
                         }
@@ -284,7 +281,7 @@ class MainActivity : FlutterActivity() {
                     "status" -> {
                         val repo = call.argument<String>("repo")
                         try {
-                            result.success(gitHubRepositoryStatus(repo))
+                            result.success(gitHubStatus(repo))
                         } catch (error: Throwable) {
                             result.error("github", error.message, null)
                         }
@@ -329,27 +326,23 @@ class MainActivity : FlutterActivity() {
             .getString("workspace_uri", null)
 
     private fun workspaceRoot(): DocumentFile {
-        val uri = workspaceUri() ?: throw IllegalStateException("لم يتم اختيار مجلد مشروع.")
-        val root = DocumentFile.fromTreeUri(this, Uri.parse(uri))
+        val uriString = workspaceUri()
+            ?: throw IllegalStateException("لم يتم اختيار مجلد مشروع.")
+        val root = DocumentFile.fromTreeUri(this, Uri.parse(uriString))
             ?: throw IllegalStateException("تعذر فتح مجلد المشروع.")
         if (!root.isDirectory) throw IllegalStateException("المورد المختار ليس مجلدًا.")
         return root
     }
 
-    private fun findDocument(relativePath: String, create: Boolean): DocumentFile {
-        val safe = relativePath
-            .replace('\\', '/')
-            .trim('/')
+    private fun workspaceDocument(relativePath: String, create: Boolean): DocumentFile {
+        val safe = relativePath.replace('\\', '/').trim('/')
             .split('/')
             .filter { it.isNotBlank() && it != "." && it != ".." }
         if (safe.isEmpty()) throw IllegalArgumentException("مسار الملف غير صالح.")
-
         var current = workspaceRoot()
         for (index in safe.indices) {
             val name = safe[index]
-            val existing = current.listFiles().firstOrNull {
-                it.name.equals(name, ignoreCase = false)
-            }
+            val existing = current.listFiles().firstOrNull { it.name == name }
             val last = index == safe.lastIndex
             if (existing != null) {
                 current = existing
@@ -357,8 +350,7 @@ class MainActivity : FlutterActivity() {
                 current = current.createDirectory(name)
                     ?: throw IllegalStateException("تعذر إنشاء مجلد: $name")
             } else if (last && create) {
-                val mime = "text/plain"
-                current = current.createFile(mime, name)
+                current = current.createFile("text/plain", name)
                     ?: throw IllegalStateException("تعذر إنشاء الملف: $name")
             } else {
                 throw IllegalArgumentException("الملف غير موجود: $relativePath")
@@ -371,13 +363,10 @@ class MainActivity : FlutterActivity() {
         val result = mutableListOf<String>()
         fun visit(directory: DocumentFile, prefix: String) {
             if (result.size >= 300) return
-            for (child in directory.listFiles()) {
-                val name = if (prefix.isEmpty()) child.name ?: continue else "$prefix/${child.name}"
-                if (child.isDirectory) {
-                    visit(child, name)
-                } else {
-                    result.add(name)
-                }
+            directory.listFiles().forEach { child ->
+                val name = child.name ?: return@forEach
+                val relative = if (prefix.isEmpty()) name else "$prefix/$name"
+                if (child.isDirectory) visit(child, relative) else result.add(relative)
             }
         }
         visit(workspaceRoot(), "")
@@ -386,7 +375,7 @@ class MainActivity : FlutterActivity() {
 
     private fun readWorkspaceFile(path: String?): String {
         if (path.isNullOrBlank()) throw IllegalArgumentException("مسار الملف مطلوب.")
-        val document = findDocument(path, false)
+        val document = workspaceDocument(path, false)
         if (!document.isFile) throw IllegalArgumentException("المسار ليس ملفًا.")
         contentResolver.openInputStream(document.uri)?.use { input ->
             val bytes = input.readBytes()
@@ -399,7 +388,7 @@ class MainActivity : FlutterActivity() {
         if (path.isNullOrBlank()) throw IllegalArgumentException("مسار الملف مطلوب.")
         if (content == null) throw IllegalArgumentException("محتوى الملف مطلوب.")
         if (content.length > 512 * 1024) throw IllegalStateException("المحتوى أكبر من 512 كيلوبايت.")
-        val document = findDocument(path, true)
+        val document = workspaceDocument(path, true)
         contentResolver.openOutputStream(document.uri, "wt")?.use { output ->
             output.write(content.toByteArray(Charsets.UTF_8))
             output.flush()
@@ -410,8 +399,77 @@ class MainActivity : FlutterActivity() {
 
     private fun deleteWorkspaceFile(path: String?): Boolean {
         if (path.isNullOrBlank()) throw IllegalArgumentException("مسار الملف مطلوب.")
-        val document = findDocument(path, false)
-        return document.delete()
+        return workspaceDocument(path, false).delete()
+    }
+
+    private fun terminalDirectory(): File {
+        val directory = File(filesDir, "jarvis_terminal")
+        if (!directory.exists()) directory.mkdirs()
+        return directory
+    }
+
+    private fun executeInTerminal(command: String): Map<String, Any> {
+        val normalized = command.trim()
+        val blocked = listOf(
+            "sudo ", "su ", "mount ", "umount ",
+            "rm -rf /", "rm -rf /*", "reboot", "shutdown", "mkfs", "dd ",
+        )
+        if (blocked.any { normalized.startsWith(it) }) {
+            return mapOf(
+                "ok" to false,
+                "exitCode" to -1,
+                "output" to "تم حظر الأمر داخل صندوق Jarvis للأمان.",
+            )
+        }
+        return try {
+            val process = ProcessBuilder("/system/bin/sh", "-c", normalized)
+                .directory(terminalDirectory())
+                .redirectErrorStream(true)
+                .start()
+            terminalProcess = process
+            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                reader.readText().take(64 * 1024)
+            }
+            val exitCode = try {
+                process.waitFor()
+            } catch (_: Throwable) {
+                -1
+            }
+            terminalProcess = null
+            mapOf(
+                "ok" to exitCode == 0,
+                "exitCode" to exitCode,
+                "output" to output,
+            )
+        } catch (error: Throwable) {
+            terminalProcess = null
+            mapOf(
+                "ok" to false,
+                "exitCode" to -1,
+                "output" to "تعذر تشغيل الطرفية: ${error.message}",
+            )
+        }
+    }
+
+    private fun parseGitHubRepository(repo: String?): Pair<String, String> {
+        if (repo.isNullOrBlank()) throw IllegalArgumentException("أدخل owner/repo أو رابط GitHub.")
+        var value = repo.trim().removeSuffix("/")
+        value = when {
+            value.startsWith("https://github.com/") ->
+                value.substringAfter("https://github.com/")
+            value.startsWith("http://github.com/") ->
+                value.substringAfter("http://github.com/")
+            value.startsWith("git@github.com:") ->
+                value.substringAfter("git@github.com:")
+            value.contains("://") ->
+                throw IllegalArgumentException("يسمح فقط بـ GitHub أو HTTPS.")
+            else -> value
+        }.removeSuffix(".git")
+        val parts = value.trim('/').split("/")
+        if (parts.size != 2 || parts.any { it.isBlank() }) {
+            throw IllegalArgumentException("الصيغة المطلوبة: owner/repo.")
+        }
+        return parts[0] to parts[1]
     }
 
     private fun githubRepositoriesDirectory(): File {
@@ -420,32 +478,7 @@ class MainActivity : FlutterActivity() {
         return directory
     }
 
-    private fun parseGitHubRepository(repo: String?): Pair<String, String> {
-        if (repo.isNullOrBlank()) throw IllegalArgumentException("أدخل رابط GitHub أو owner/repo.")
-        var value = repo.trim().removeSuffix("/")
-        if (value.startsWith("git@github.com:")) {
-            value = value.substringAfter("git@github.com:")
-        } else if (value.startsWith("https://github.com/")) {
-            value = value.substringAfter("https://github.com/")
-        } else if (value.startsWith("http://github.com/")) {
-            value = value.substringAfter("http://github.com/")
-        } else if (!value.contains("://")) {
-            value = value
-        } else {
-            throw IllegalArgumentException("يسمح فقط بـ GitHub أو روابط HTTPS.")
-        }
-        value = value.removeSuffix(".git")
-        val parts = value.trim('/').split("/")
-        if (parts.size != 2 ||
-            parts.any { it.isBlank() } ||
-            parts.any { it.any { char -> !char.isLetterOrDigit() && char !in "-_.'" } }
-        ) {
-            throw IllegalArgumentException("صيغة المستودع يجب أن تكون owner/repo أو رابط GitHub صالح.")
-        }
-        return parts[0] to parts[1]
-    }
-
-    private fun gitHubRepositoryDirectory(repo: String?): File {
+    private fun githubRepositoryDirectory(repo: String?): File {
         val (owner, name) = parseGitHubRepository(repo)
         val directory = File(githubRepositoriesDirectory(), "$owner/$name")
         directory.parentFile?.mkdirs()
@@ -454,19 +487,18 @@ class MainActivity : FlutterActivity() {
 
     private fun cloneGitHubRepository(repo: String?, token: String?): Map<String, Any> {
         val (owner, name) = parseGitHubRepository(repo)
-        val destination = gitHubRepositoryDirectory(repo)
+        val destination = githubRepositoryDirectory(repo)
         val url = "https://github.com/$owner/$name.git"
         val credentials = token?.trim().orEmpty()
 
-        if (destination.exists() && File(destination, ".git").exists()) {
+        if (File(destination, ".git").exists()) {
             Git.open(destination).use { git ->
                 val status = git.status().call()
-                val branch = git.repository.branch
                 if (status.hasUncommittedChanges()) {
                     return mapOf(
                         "ok" to false,
                         "path" to destination.absolutePath,
-                        "message" to "المستودع موجود ولديه تعديلات غير ملتزم بها. لم يُستبدل.",
+                        "message" to "المستودع موجود ولديه تعديلات غير ملتزم بها.",
                     )
                 }
                 val pull = git.pull().apply {
@@ -479,7 +511,7 @@ class MainActivity : FlutterActivity() {
                 return mapOf(
                     "ok" to pull.isSuccessful,
                     "path" to destination.absolutePath,
-                    "message" to "تم تحديث مستودع $owner/$name على فرع ${branch ?: \"الرئيسي\"}.",
+                    "message" to "تم تحديث مستودع $owner/$name.",
                 )
             }
         }
@@ -493,20 +525,18 @@ class MainActivity : FlutterActivity() {
                 UsernamePasswordCredentialsProvider("x-access-token", credentials)
             )
         }
-        clone.call().use { git ->
-            val branch = git.repository.branch
+        clone.call().use {
             return mapOf(
                 "ok" to true,
                 "path" to destination.absolutePath,
-                "message" to "تم استنساخ $owner/$name على فرع ${branch ?: \"الرئيسي\"}.",
+                "message" to "تم استنساخ $owner/$name.",
             )
         }
     }
 
     private fun listGitHubRepositories(): List<String> {
-        val root = githubRepositoriesDirectory()
         val result = mutableListOf<String>()
-        root.listFiles()?.forEach { owner ->
+        githubRepositoriesDirectory().listFiles()?.forEach { owner ->
             if (owner.isDirectory) {
                 owner.listFiles()?.forEach { repo ->
                     if (repo.isDirectory && File(repo, ".git").exists()) {
@@ -518,27 +548,23 @@ class MainActivity : FlutterActivity() {
         return result.sorted()
     }
 
-    private fun safeRepositoryRelativePath(path: String?): String {
+    private fun githubRelativeFile(repo: String?, path: String?, create: Boolean): File {
         if (path.isNullOrBlank()) throw IllegalArgumentException("مسار الملف مطلوب.")
-        val safe = path.replace('\\', '/')
-            .trim('/')
+        val root = githubRepositoryDirectory(repo)
+        if (!root.exists()) throw IllegalArgumentException("المستودع غير مستنسخ.")
+        val safe = path.replace('\\', '/').trim('/')
             .split('/')
             .filter { it.isNotBlank() && it != "." && it != ".." }
         if (safe.isEmpty()) throw IllegalArgumentException("مسار الملف غير صالح.")
-        return safe.joinToString("/")
-    }
-
-    private fun gitHubRepositoryFile(repo: String?, path: String?, create: Boolean): File {
-        val root = gitHubRepositoryDirectory(repo)
-        if (!root.exists()) throw IllegalArgumentException("المستودع غير مستنسخ.")
-        val relative = safeRepositoryRelativePath(path)
-        val file = File(root, relative)
+        val file = File(root, safe.joinToString("/"))
         val canonicalRoot = root.canonicalFile
         val canonicalFile = file.canonicalFile
-        if (canonicalFile != canonicalRoot && !canonicalFile.path.startsWith(canonicalRoot.path + File.separator)) {
+        if (canonicalFile != canonicalRoot &&
+            !canonicalFile.path.startsWith(canonicalRoot.path + File.separator)
+        ) {
             throw IllegalArgumentException("المسار خارج المستودع.")
         }
-        if (!create && !file.exists()) throw IllegalArgumentException("الملف غير موجود: $relative")
+        if (!create && !file.exists()) throw IllegalArgumentException("الملف غير موجود.")
         if (create) {
             file.parentFile?.mkdirs()
             if (!file.exists()) file.createNewFile()
@@ -546,16 +572,15 @@ class MainActivity : FlutterActivity() {
         return file
     }
 
-    private fun listGitHubRepositoryFiles(repo: String?): List<String> {
-        val root = gitHubRepositoryDirectory(repo)
+    private fun listGitHubFiles(repo: String?): List<String> {
+        val root = githubRepositoryDirectory(repo)
         if (!root.exists()) throw IllegalArgumentException("المستودع غير مستنسخ.")
         val result = mutableListOf<String>()
         fun visit(directory: File, prefix: String) {
             if (result.size >= 500) return
-            for (child in directory.listFiles().orEmpty()) {
-                val name = child.name
-                val relative = if (prefix.isEmpty()) name else "$prefix/$name"
-                if (name == ".git") continue
+            directory.listFiles()?.forEach { child ->
+                if (child.name == ".git") return@forEach
+                val relative = if (prefix.isEmpty()) child.name else "$prefix/${child.name}"
                 if (child.isDirectory) visit(child, relative) else result.add(relative)
             }
         }
@@ -563,27 +588,27 @@ class MainActivity : FlutterActivity() {
         return result.sorted()
     }
 
-    private fun readGitHubRepositoryFile(repo: String?, path: String?): String {
-        val file = gitHubRepositoryFile(repo, path, false)
+    private fun readGitHubFile(repo: String?, path: String?): String {
+        val file = githubRelativeFile(repo, path, false)
         if (!file.isFile) throw IllegalArgumentException("المسار ليس ملفًا.")
         val bytes = file.readBytes()
         if (bytes.size > 1024 * 1024) throw IllegalStateException("الملف أكبر من 1 ميجابايت.")
         return bytes.toString(Charsets.UTF_8)
     }
 
-    private fun writeGitHubRepositoryFile(repo: String?, path: String?, content: String?): Boolean {
+    private fun writeGitHubFile(repo: String?, path: String?, content: String?): Boolean {
         if (content == null) throw IllegalArgumentException("محتوى الملف مطلوب.")
         if (content.length > 1024 * 1024) throw IllegalStateException("المحتوى أكبر من 1 ميجابايت.")
-        val file = gitHubRepositoryFile(repo, path, true)
+        val file = githubRelativeFile(repo, path, true)
         file.writeText(content, Charsets.UTF_8)
         return true
     }
 
-    private fun deleteGitHubRepositoryFile(repo: String?, path: String?): Boolean =
-        gitHubRepositoryFile(repo, path, false).delete()
+    private fun deleteGitHubFile(repo: String?, path: String?): Boolean =
+        githubRelativeFile(repo, path, false).delete()
 
-    private fun gitHubRepositoryStatus(repo: String?): Map<String, Any> {
-        val root = gitHubRepositoryDirectory(repo)
+    private fun gitHubStatus(repo: String?): Map<String, Any> {
+        val root = githubRepositoryDirectory(repo)
         if (!root.exists()) throw IllegalArgumentException("المستودع غير مستنسخ.")
         Git.open(root).use { git ->
             val status = git.status().call()
@@ -598,91 +623,8 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun deleteGitHubRepository(repo: String?): Boolean {
-        val root = gitHubRepositoryDirectory(repo)
-        if (!root.exists()) return false
-        return root.deleteRecursively()
-    }
-
-    private fun terminalDirectory(): File {
-        val directory = File(filesDir, "jarvis_terminal")
-        if (!directory.exists()) directory.mkdirs()
-        return directory
-    }
-
-    private fun executeInSandbox(command: String): Map<String, Any> {
-        val sandbox = terminalDirectory()
-        val normalized = command.trim()
-        val blockedRoots = listOf(
-            "sudo ", "su ", "mount ", "umount ",
-            "rm -rf /", "rm -rf /*", "rm -rf .", "rm -rf ..",
-            "reboot", "shutdown", "mkfs", "dd ",
-        )
-        if (blockedRoots.any { normalized.startsWith(it) }) {
-            return mapOf(
-                "ok" to false,
-                "exitCode" to -1,
-                "output" to "تم حظر الأمر داخل صندوق Jarvis للأمان.",
-            )
-        }
-
-        return try {
-            val processBuilder = ProcessBuilder("/system/bin/sh", "-c", normalized)
-                .directory(sandbox)
-                .redirectErrorStream(true)
-            processBuilder.environment()["PATH"] =
-                "/system/bin:/system/product/bin:/data/local/tmp"
-            val process = processBuilder.start()
-            terminalProcess = process
-
-            val output = ByteArrayOutputStream()
-            val buffer = ByteArray(4096)
-            val deadline = System.currentTimeMillis() + 30_000
-            var exitCode: Int
-            process.inputStream.use { input ->
-                while (true) {
-                    val remaining = deadline - System.currentTimeMillis()
-                    if (remaining <= 0) {
-                        process.destroyForcibly()
-                        break
-                    }
-                    val available = try {
-                        input.available()
-                    } catch (_: Throwable) {
-                        0
-                    }
-                    if (available > 0) {
-                        val count = input.read(buffer)
-                        if (count <= 0) break
-                        if (output.size() + count <= 64 * 1024) {
-                            output.write(buffer, 0, count)
-                        }
-                    } else {
-                        if (!process.isAlive) break
-                        Thread.sleep(20)
-                    }
-                }
-            }
-            exitCode = try {
-                process.waitFor()
-            } catch (_: Throwable) {
-                -1
-            }
-            terminalProcess = null
-            mapOf(
-                "ok" to exitCode == 0,
-                "exitCode" to exitCode,
-                "output" to output.toString(Charsets.UTF_8.name()),
-            )
-        } catch (error: Throwable) {
-            terminalProcess = null
-            mapOf(
-                "ok" to false,
-                "exitCode" to -1,
-                "output" to "تعذر تشغيل الطرفية: ${error.message}",
-            )
-        }
-    }
+    private fun deleteGitHubRepository(repo: String?): Boolean =
+        githubRepositoryDirectory(repo).let { it.exists() && it.deleteRecursively() }
 
     private fun applySecure(enabled: Boolean) {
         runOnUiThread {
@@ -695,5 +637,10 @@ class MainActivity : FlutterActivity() {
                 setRecentsScreenshotEnabled(!enabled)
             }
         }
+    }
+
+    override fun onDestroy() {
+        executor.shutdownNow()
+        super.onDestroy()
     }
 }
