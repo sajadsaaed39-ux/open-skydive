@@ -22,6 +22,10 @@ macOS 14 or later, Apple silicon.
 2. The app is not notarized yet, so macOS blocks the first launch. Open **System Settings > Privacy & Security** and choose **Open Anyway** (or right-click the app and pick **Open**). You only do this once.
 3. Follow onboarding: grant Screen Recording, Accessibility and Input Monitoring, pick a model, and run the dry run.
 
+An experimental Android client is in [`clients/android/`](clients/android/README.md).
+It is a separate Gemini-backed preview for Android 11+ and is not included in
+the desktop releases.
+
 From source (Command Line Tools and Python 3.11+ or `uv`; no Xcode needed):
 
 ```bash
@@ -156,7 +160,7 @@ confirmation; use the macOS app for its interactive confirmation flow.
 |---|---|
 | `src/openskydive/` | The Python brain: planner loop, providers, safety gate, voice, MCP server |
 | `app/` | The macOS app (SwiftUI) and its client library |
-| `clients/` | Windows and Linux clients (Rust) |
+| `clients/` | Windows and Linux clients (Rust), plus the experimental Android client |
 | `protocol/` | The wire protocol between the brain and the clients |
 | `scripts/` | DMG build, install and release helpers |
 | `tests/` | Python test suite (`make test`) |

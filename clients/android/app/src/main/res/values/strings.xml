@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Open Skydive Android</string>
+    <string name="accessibility_service_name">Open Skydive screen assistant</string>
+    <string name="accessibility_service_description">Reads the visible screen for your requested task and performs only the individual actions you approve.</string>
+</resources>

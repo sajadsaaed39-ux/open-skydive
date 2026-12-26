@@ -1,9 +1,8 @@
-# Open Skydive repository layout and the Windows and Linux clients
+# Open Skydive repository layout and clients
 
-Open Skydive has one brain and one client per OS. The brain (Python) plans. Each
-client captures the screen, reads accessibility, and acts. They speak one
-protocol, written down in `protocol/` and checked against every
-implementation by tests.
+Open Skydive's desktop clients share one Python brain and one protocol,
+documented in `protocol/`. The experimental Android preview is currently
+separate: it calls Gemini directly and is not yet connected to that brain.
 
 ## Layout
 
@@ -16,6 +15,7 @@ clients/
   windows/                 Rust: Windows backends and the openskydive-windows binary
   linux/                   Rust: Linux backends and the openskydive-linux binary
   desktop/                 Rust: shared Windows/Linux native task window
+  android/                 Experimental Gemini-backed Android app (separate client)
   scripts/fake_brain.py    the real brain with the scripted fake model, for client tests
   Cargo.toml, Cargo.lock   Rust workspace, every dependency pinned
 protocol/
@@ -36,6 +36,7 @@ The brain and the macOS client will later move to `brain/` and
 | macOS client | `make app` | `make test-macos` |
 | Windows client | `make build-clients` | `make test-windows`; `make check-windows` type-checks the real backends from any OS |
 | Linux client | `make build-clients`, `make appimage-linux` (Linux) | `make test-linux`, `make check-linux` (type-check for Linux from any OS), `make e2e-linux` (Linux: Xvfb, at-spi2-core, GTK) |
+| Android preview | Open `clients/android/` in Android Studio | Not yet covered by automated tests |
 | All Rust clients | | `make test-clients` (adds end-to-end runs against the real brain with the fake model) |
 | Protocol | | `make test-protocol` (the spec against the brain, the Swift client and the Rust clients) |
 | Everything | | `make test-all` |
@@ -43,7 +44,9 @@ The brain and the macOS client will later move to `brain/` and
 Every client test runs on any OS. The OS seams (capture, accessibility,
 input, process identity) have fakes that never
 capture the real screen or touch the real pointer or keyboard. The Linux
-backends themselves are described in `clients/README.md`.
+backends themselves are described in `clients/README.md`. The Android preview
+uses Gemini directly and does not yet share the Python brain or protocol; see
+`clients/android/README.md` for setup and limitations.
 
 Try a client against a local brain with the fakes:
 

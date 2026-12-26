@@ -1,9 +1,13 @@
-# Open Skydive clients for Windows and Linux
+# Open Skydive clients
 
 Rust workspace: `core` (shared, OS-neutral), `windows`, `linux`, and the shared
 `desktop` task window for Windows and Linux. The macOS
 client is the Swift package in `app/` (moving to `clients/macos/`). Layout,
 technology choice and first tasks: `MONOREPO.md`.
+
+An experimental Android app is under `android/`. It is a separate Gemini-backed
+preview rather than a client for the shared Python brain; build and safety
+limitations are documented in `android/README.md`.
 
 ```
 make test-clients       # every Rust test, plus end-to-end runs against the real brain with the fake model
