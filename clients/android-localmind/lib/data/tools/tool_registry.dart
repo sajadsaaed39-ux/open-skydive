@@ -26,6 +26,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../../domain/models/tool_result.dart';
 import '../services/llm_service.dart';
+import '../services/workspace_service.dart';
 
 class ToolRegistry {
   static final ToolRegistry _instance = ToolRegistry._internal();
@@ -133,6 +134,57 @@ class ToolRegistry {
 
     add(
       ToolDefinition(
+        name: 'list_workspace_files',
+        description:
+            'List files in the project folder the user explicitly selected.',
+        parameters: {},
+        required: const [],
+        implemented: true,
+      ),
+    );
+
+    add(
+      ToolDefinition(
+        name: 'read_workspace_file',
+        description:
+            'Read one text file from the project folder selected by the user.',
+        parameters: {
+          'path': {'type': 'string', 'description': 'Relative file path'},
+        },
+        required: ['path'],
+        implemented: true,
+      ),
+    );
+
+    add(
+      ToolDefinition(
+        name: 'write_workspace_file',
+        description:
+            'Replace a text file in the selected project folder. Requires the user confirmation enforced by the agent.',
+        parameters: {
+          'path': {'type': 'string', 'description': 'Relative file path'},
+          'content': {'type': 'string', 'description': 'Complete desired file content'},
+        },
+        required: ['path', 'content'],
+        implemented: true,
+      ),
+    );
+
+    add(
+      ToolDefinition(
+        name: 'delete_workspace_file',
+        description:
+            'Delete one file from the project folder selected by the user. Requires confirmation.',
+        parameters: {
+          'path': {'type': 'string', 'description': 'Relative file path'},
+        },
+        required: ['path'],
+        implemented: true,
+      ),
+    );
+
+    add(
+      ToolDefinition(
         name: 'get_location',
         description: 'Get the device current location.',
         parameters: {},
@@ -227,8 +279,92 @@ class ToolRegistry {
         return _executeGetLocation(params);
       case 'analyze_image':
         return _executeAnalyzeImage(params);
+      case 'list_workspace_files':
+        return _executeListWorkspaceFiles();
+      case 'read_workspace_file':
+        return _executeReadWorkspaceFile(params);
+      case 'write_workspace_file':
+        return _executeWriteWorkspaceFile(params);
+      case 'delete_workspace_file':
+        return _executeDeleteWorkspaceFile(params);
       default:
         return ToolResult.unsupported('No implementation for "$toolName".');
+    }
+  }
+
+  Future<ToolResult> _executeListWorkspaceFiles() async {
+    try {
+      final files = await WorkspaceService.instance.listFiles();
+      return ToolResult.success(
+        'Listed ${files.length} file(s) in the selected project folder.',
+        data: {'files': files},
+      );
+    } catch (error) {
+      return ToolResult.failed('Workspace unavailable: $error');
+    }
+  }
+
+  Future<ToolResult> _executeReadWorkspaceFile(
+    Map<String, dynamic> params,
+  ) async {
+    final path = params['path'] as String?;
+    if (path == null || path.trim().isEmpty) {
+      return ToolResult.failed('read_workspace_file requires a "path".');
+    }
+    try {
+      final content = await WorkspaceService.instance.readFile(path.trim());
+      return ToolResult.success(
+        'Read ${path.trim()}.',
+        data: {'path': path.trim(), 'content': content},
+      );
+    } catch (error) {
+      return ToolResult.failed('Could not read ${path.trim()}: $error');
+    }
+  }
+
+  Future<ToolResult> _executeWriteWorkspaceFile(
+    Map<String, dynamic> params,
+  ) async {
+    final path = params['path'] as String?;
+    final content = params['content'] as String?;
+    if (path == null ||
+        path.trim().isEmpty ||
+        content == null ||
+        content.isEmpty) {
+      return ToolResult.failed(
+        'write_workspace_file requires "path" and non-empty "content".',
+      );
+    }
+    try {
+      await WorkspaceService.instance.writeFile(path.trim(), content);
+      return ToolResult.success(
+        'Updated ${path.trim()} in the selected project folder.',
+        data: {'path': path.trim()},
+      );
+    } catch (error) {
+      return ToolResult.failed('Could not update ${path.trim()}: $error');
+    }
+  }
+
+  Future<ToolResult> _executeDeleteWorkspaceFile(
+    Map<String, dynamic> params,
+  ) async {
+    final path = params['path'] as String?;
+    if (path == null || path.trim().isEmpty) {
+      return ToolResult.failed('delete_workspace_file requires a "path".');
+    }
+    try {
+      final deleted =
+          await WorkspaceService.instance.deleteFile(path.trim());
+      if (!deleted) {
+        return ToolResult.failed('The file could not be deleted: ${path.trim()}');
+      }
+      return ToolResult.success(
+        'Deleted ${path.trim()} from the selected project folder.',
+        data: {'path': path.trim()},
+      );
+    } catch (error) {
+      return ToolResult.failed('Could not delete ${path.trim()}: $error');
     }
   }
 

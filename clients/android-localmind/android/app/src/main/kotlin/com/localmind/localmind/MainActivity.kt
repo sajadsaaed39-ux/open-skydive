@@ -1,34 +1,29 @@
 package com.localmind.localmind
 
+import android.app.Activity
+import android.accessibilityservice.AccessibilityService
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.accessibilityservice.AccessibilityService
 import android.view.WindowManager
+import androidx.documentfile.provider.DocumentFile
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-/**
- * Main activity for LocalMind.
- *
- * Extends the v2 embedding FlutterActivity. The v1 embedding was removed from
- * Flutter, so importing `io.flutter.app.FlutterActivity` (v1) fails the build
- * with "use of deleted Android v1 embedding".
- *
- * It also owns the `com.localmind.localmind/secure_screen` channel, the only
- * reason this class is not empty: while the app's lock is on, notes must not
- * be captured into screenshots or the recents thumbnail, and that is a window
- * flag only native code can set.
- */
 class MainActivity : FlutterActivity() {
-
     private val secureScreenChannel = "com.localmind.localmind/secure_screen"
     private val screenAgentChannel = "com.localmind.localmind/screen_agent"
+    private val workspaceChannel = "com.localmind.localmind/workspace"
+    private val workspaceRequestCode = 44001
+    private var workspacePickerResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, secureScreenChannel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -41,13 +36,11 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "openSecuritySettings" -> {
-                        // Fail-closed screen escape hatch: send the user to the
-                        // system settings where a screen lock can be set.
                         try {
                             startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
                             result.success(null)
-                        } catch (e: ActivityNotFoundException) {
-                            result.error("no_settings_activity", e.message, null)
+                        } catch (error: ActivityNotFoundException) {
+                            result.error("no_settings_activity", error.message, null)
                         }
                     }
                     else -> result.notImplemented()
@@ -55,59 +48,237 @@ class MainActivity : FlutterActivity() {
             }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, screenAgentChannel)
-            .setMethodCallHandler { call, channelResult ->
+            .setMethodCallHandler { call, result ->
                 val service = OfflineScreenAccessibilityService.instance
                 when (call.method) {
-                    "isEnabled" -> channelResult.success(
+                    "isEnabled" -> result.success(
                         service != null && OfflineScreenAccessibilityService.isEnabled(this)
                     )
                     "openSettings" -> {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                        channelResult.success(null)
+                        result.success(null)
                     }
-                    "hasPassword" -> channelResult.success(
+                    "hasPassword" -> result.success(
                         service?.containsPasswordField() ?: false
                     )
                     "capture" -> {
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                            channelResult.error("unsupported", "Android 12+ is required", null)
+                            result.error("unsupported", "Android 12+ is required", null)
                         } else if (service == null) {
-                            channelResult.error("disabled", "Accessibility service is disabled", null)
+                            result.error("disabled", "Accessibility service is disabled", null)
                         } else {
-                            service.captureScreen(channelResult)
+                            service.captureScreen(result)
                         }
                     }
                     "tap" -> {
-                        val x = (call.argument<Double>("x") ?: -1.0)
-                        val y = (call.argument<Double>("y") ?: -1.0)
-                        channelResult.success(service?.tap(x, y) ?: false)
+                        val x = call.argument<Double>("x") ?: -1.0
+                        val y = call.argument<Double>("y") ?: -1.0
+                        result.success(service?.tap(x, y) ?: false)
                     }
                     "swipe" -> {
-                        val x1 = (call.argument<Double>("x1") ?: -1.0)
-                        val y1 = (call.argument<Double>("y1") ?: -1.0)
-                        val x2 = (call.argument<Double>("x2") ?: -1.0)
-                        val y2 = (call.argument<Double>("y2") ?: -1.0)
-                        channelResult.success(service?.swipe(x1, y1, x2, y2) ?: false)
+                        val x1 = call.argument<Double>("x1") ?: -1.0
+                        val y1 = call.argument<Double>("y1") ?: -1.0
+                        val x2 = call.argument<Double>("x2") ?: -1.0
+                        val y2 = call.argument<Double>("y2") ?: -1.0
+                        result.success(service?.swipe(x1, y1, x2, y2) ?: false)
                     }
-                    "back" -> channelResult.success(
+                    "back" -> result.success(
                         service?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) ?: false
                     )
-                    "home" -> channelResult.success(
+                    "home" -> result.success(
                         service?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME) ?: false
                     )
                     "type" -> {
                         val text = call.argument<String>("text")
-                        channelResult.success(if (text == null) false else service?.typeText(text) ?: false)
+                        result.success(if (text == null) false else service?.typeText(text) ?: false)
                     }
-                    else -> channelResult.notImplemented()
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, workspaceChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "pickWorkspace" -> {
+                        workspacePickerResult = result
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                            addFlags(
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                    or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                    or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                                    or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                            )
+                        }
+                        startActivityForResult(intent, workspaceRequestCode)
+                    }
+                    "getWorkspace" -> result.success(workspaceUri())
+                    "clearWorkspace" -> {
+                        workspaceUri()?.let { uri ->
+                            val parsed = Uri.parse(uri)
+                            try {
+                                contentResolver.releasePersistableUriPermission(
+                                    parsed,
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                        or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                )
+                            } catch (_: Throwable) {
+                            }
+                        }
+                        getSharedPreferences("jarvis_workspace", Context.MODE_PRIVATE)
+                            .edit()
+                            .remove("workspace_uri")
+                            .apply()
+                        result.success(null)
+                    }
+                    "listFiles" -> {
+                        try {
+                            result.success(listWorkspaceFiles())
+                        } catch (error: Throwable) {
+                            result.error("workspace", error.message, null)
+                        }
+                    }
+                    "readFile" -> {
+                        val path = call.argument<String>("path")
+                        try {
+                            result.success(readWorkspaceFile(path))
+                        } catch (error: Throwable) {
+                            result.error("workspace", error.message, null)
+                        }
+                    }
+                    "writeFile" -> {
+                        val path = call.argument<String>("path")
+                        val content = call.argument<String>("content")
+                        try {
+                            result.success(writeWorkspaceFile(path, content))
+                        } catch (error: Throwable) {
+                            result.error("workspace", error.message, null)
+                        }
+                    }
+                    "deleteFile" -> {
+                        val path = call.argument<String>("path")
+                        try {
+                            result.success(deleteWorkspaceFile(path))
+                        } catch (error: Throwable) {
+                            result.error("workspace", error.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
                 }
             }
     }
 
-    /**
-     * FLAG_SECURE keeps this window out of screenshots and screen recordings.
-     * On API 33+ the recents thumbnail is a separate opt-out, so toggle both.
-     */
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != workspaceRequestCode) return
+        val pending = workspacePickerResult
+        workspacePickerResult = null
+        if (resultCode != Activity.RESULT_OK || data?.data == null) {
+            pending?.success(null)
+            return
+        }
+        val uri = data.data!!
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        try {
+            contentResolver.takePersistableUriPermission(uri, flags)
+        } catch (_: Throwable) {
+        }
+        getSharedPreferences("jarvis_workspace", Context.MODE_PRIVATE)
+            .edit()
+            .putString("workspace_uri", uri.toString())
+            .apply()
+        pending?.success(uri.toString())
+    }
+
+    private fun workspaceUri(): String? =
+        getSharedPreferences("jarvis_workspace", Context.MODE_PRIVATE)
+            .getString("workspace_uri", null)
+
+    private fun workspaceRoot(): DocumentFile {
+        val uri = workspaceUri() ?: throw IllegalStateException("لم يتم اختيار مجلد مشروع.")
+        val root = DocumentFile.fromTreeUri(this, Uri.parse(uri))
+            ?: throw IllegalStateException("تعذر فتح مجلد المشروع.")
+        if (!root.isDirectory) throw IllegalStateException("المورد المختار ليس مجلدًا.")
+        return root
+    }
+
+    private fun findDocument(relativePath: String, create: Boolean): DocumentFile {
+        val safe = relativePath
+            .replace('\\', '/')
+            .trim('/')
+            .split('/')
+            .filter { it.isNotBlank() && it != "." && it != ".." }
+        if (safe.isEmpty()) throw IllegalArgumentException("مسار الملف غير صالح.")
+
+        var current = workspaceRoot()
+        for (index in safe.indices) {
+            val name = safe[index]
+            val existing = current.listFiles().firstOrNull {
+                it.name.equals(name, ignoreCase = false)
+            }
+            val last = index == safe.lastIndex
+            if (existing != null) {
+                current = existing
+            } else if (!last && create) {
+                current = current.createDirectory(name)
+                    ?: throw IllegalStateException("تعذر إنشاء مجلد: $name")
+            } else if (last && create) {
+                val mime = "text/plain"
+                current = current.createFile(mime, name)
+                    ?: throw IllegalStateException("تعذر إنشاء الملف: $name")
+            } else {
+                throw IllegalArgumentException("الملف غير موجود: $relativePath")
+            }
+        }
+        return current
+    }
+
+    private fun listWorkspaceFiles(): List<String> {
+        val result = mutableListOf<String>()
+        fun visit(directory: DocumentFile, prefix: String) {
+            if (result.size >= 300) return
+            for (child in directory.listFiles()) {
+                val name = if (prefix.isEmpty()) child.name ?: continue else "$prefix/${child.name}"
+                if (child.isDirectory) {
+                    visit(child, name)
+                } else {
+                    result.add(name)
+                }
+            }
+        }
+        visit(workspaceRoot(), "")
+        return result
+    }
+
+    private fun readWorkspaceFile(path: String?): String {
+        if (path.isNullOrBlank()) throw IllegalArgumentException("مسار الملف مطلوب.")
+        val document = findDocument(path, false)
+        if (!document.isFile) throw IllegalArgumentException("المسار ليس ملفًا.")
+        contentResolver.openInputStream(document.uri)?.use { input ->
+            val bytes = input.readBytes()
+            if (bytes.size > 512 * 1024) throw IllegalStateException("الملف أكبر من 512 كيلوبايت.")
+            return bytes.toString(Charsets.UTF_8)
+        } ?: throw IllegalStateException("تعذر قراءة الملف.")
+    }
+
+    private fun writeWorkspaceFile(path: String?, content: String?): Boolean {
+        if (path.isNullOrBlank()) throw IllegalArgumentException("مسار الملف مطلوب.")
+        if (content == null) throw IllegalArgumentException("محتوى الملف مطلوب.")
+        if (content.length > 512 * 1024) throw IllegalStateException("المحتوى أكبر من 512 كيلوبايت.")
+        val document = findDocument(path, true)
+        contentResolver.openOutputStream(document.uri, "wt")?.use { output ->
+            output.write(content.toByteArray(Charsets.UTF_8))
+            output.flush()
+            return true
+        }
+        throw IllegalStateException("تعذر كتابة الملف.")
+    }
+
+    private fun deleteWorkspaceFile(path: String?): Boolean {
+        if (path.isNullOrBlank()) throw IllegalArgumentException("مسار الملف مطلوب.")
+        val document = findDocument(path, false)
+        return document.delete()
+    }
+
     private fun applySecure(enabled: Boolean) {
         runOnUiThread {
             if (enabled) {

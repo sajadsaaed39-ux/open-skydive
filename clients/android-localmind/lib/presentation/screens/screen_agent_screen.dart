@@ -9,6 +9,7 @@ import '../../core/theme/app_theme.dart';
 import '../../data/services/llm_service.dart';
 import '../../data/services/model_manager.dart';
 import '../../data/services/screen_agent_service.dart';
+import '../../data/services/workspace_service.dart';
 import '../../domain/models/local_model.dart';
 import '../providers/providers.dart';
 
@@ -25,6 +26,7 @@ class _ScreenAgentScreenState
   final TextEditingController _rules = TextEditingController();
   final ScreenAgentService _screen = ScreenAgentService.instance;
   final ModelManager _models = ModelManager.getInstance();
+  final WorkspaceService _workspace = WorkspaceService.instance;
 
   bool _running = false;
   bool _downloading = false;
@@ -33,6 +35,8 @@ class _ScreenAgentScreenState
   int _steps = 0;
   String _previousResult = 'لم تنفذ أي خطوة بعد.';
   bool _listening = false;
+  String? _workspaceRoot;
+  List<String> _workspaceFiles = const [];
 
   static const int _maxSteps = 24;
   static const String _rulesKey = 'jarvis_personal_rules';
@@ -41,6 +45,7 @@ class _ScreenAgentScreenState
   void initState() {
     super.initState();
     _loadRules();
+    _loadWorkspace();
   }
 
   Future<void> _loadRules() async {
@@ -52,6 +57,40 @@ class _ScreenAgentScreenState
   Future<void> _saveRules() async {
     final preferences = await SharedPreferences.getInstance();
     await preferences.setString(_rulesKey, _rules.text.trim());
+  }
+
+  Future<void> _loadWorkspace() async {
+    final root = await _workspace.getWorkspace();
+    if (!mounted) return;
+    setState(() => _workspaceRoot = root);
+    if (root != null) await _refreshWorkspace();
+  }
+
+  Future<void> _refreshWorkspace() async {
+    try {
+      final files = await _workspace.listFiles();
+      if (!mounted) return;
+      setState(() => _workspaceFiles = files);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _workspaceFiles = const []);
+    }
+  }
+
+  Future<void> _pickWorkspace() async {
+    final root = await _workspace.pickWorkspace();
+    if (!mounted) return;
+    setState(() => _workspaceRoot = root);
+    if (root != null) await _refreshWorkspace();
+  }
+
+  Future<void> _clearWorkspace() async {
+    await _workspace.clearWorkspace();
+    if (!mounted) return;
+    setState(() {
+      _workspaceRoot = null;
+      _workspaceFiles = const [];
+    });
   }
 
   @override
@@ -326,7 +365,7 @@ ${_rules.text.trim().isEmpty ? 'لا توجد قوانين شخصية إضافي
       appBar: AppBar(
         title: const Text('جارفس'),
       ),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -361,6 +400,67 @@ ${_rules.text.trim().isEmpty ? 'لا توجد قوانين شخصية إضافي
               LinearProgressIndicator(value: _downloadProgress),
             const SizedBox(height: 12),
             Text(_status),
+            const SizedBox(height: 16),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'مجلد المشروع الذي يستطيع جارفس قراءته وتعديله',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _workspaceRoot == null
+                          ? 'لم يتم اختيار مجلد بعد.'
+                          : '${_workspaceFiles.length} ملفًا متاحًا',
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        OutlinedButton(
+                          onPressed: _pickWorkspace,
+                          child: const Text('اختيار مجلد المشروع'),
+                        ),
+                        if (_workspaceRoot != null)
+                          OutlinedButton(
+                            onPressed: _clearWorkspace,
+                            child: const Text('إلغاء الوصول'),
+                          ),
+                        if (_workspaceFiles.isNotEmpty)
+                          OutlinedButton(
+                            onPressed: () => showModalBottomSheet<void>(
+                              context: context,
+                              builder: (sheetContext) => SafeArea(
+                                child: ListView(
+                                  padding: const EdgeInsets.all(16),
+                                  children: [
+                                    for (final file in _workspaceFiles)
+                                      ListTile(
+                                        dense: true,
+                                        leading: const Icon(Icons.description_outlined),
+                                        title: Text(file),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            child: const Text('عرض الملفات'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'القراءة والتعديل والحذف مقصوران على المجلد الذي تختاره. جاري تنفيذ التعديل أو الحذف يحتاج موافقتك.',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            ),
             const SizedBox(height: 16),
             FutureBuilder<bool>(
               future: enabledFuture,

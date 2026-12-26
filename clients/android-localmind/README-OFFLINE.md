@@ -16,3 +16,10 @@ The app captures screenshots through Android's accessibility screenshot API,
 uses the local vision model to propose one action at a time, and can tap,
 swipe, type in a focused non-password field, press Back, or go Home. Password
 fields stop capture. It runs up to 24 steps and can be stopped at any time.
+
+## Project workspace
+
+Jarvis can read, edit, create, and delete text files only inside a project
+folder selected by the user with Android's document picker. The selected folder
+is granted persistently; it can be revoked from the app. Write and delete tools
+ask for confirmation before changing the project.
