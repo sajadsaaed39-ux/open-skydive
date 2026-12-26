@@ -8,25 +8,52 @@ import 'presentation/widgets/biometric_gate.dart';
 import 'core/constants/app_constants.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/motion.dart';
+import 'data/services/jarvis_interface_service.dart';
 
 /// Root application widget.
-class LocalMindApp extends StatelessWidget {
+class LocalMindApp extends StatefulWidget {
   const LocalMindApp({super.key});
 
   @override
+  State<LocalMindApp> createState() => _LocalMindAppState();
+}
+
+class _LocalMindAppState extends State<LocalMindApp> {
+  final _interface = JarvisInterfaceService.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _interface.preferences.addListener(_onInterfaceChanged);
+    _interface.read();
+  }
+
+  @override
+  void dispose() {
+    _interface.preferences.removeListener(_onInterfaceChanged);
+    super.dispose();
+  }
+
+  void _onInterfaceChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final preferences = _interface.preferences.value;
     return MaterialApp(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
+      theme: AppTheme.darkFor(
+        accent: preferences.accent,
+        density: preferences.density,
+      ),
       locale: const Locale('ar'),
       supportedLocales: const [Locale('ar'), Locale('en')],
       builder: (context, child) => Directionality(
         textDirection: TextDirection.rtl,
         child: child ?? const SizedBox.shrink(),
       ),
-      // One theme for the whole app — colours, type, shape, and component
-      // defaults all live in AppTheme so no screen invents its own.
-      theme: AppTheme.dark,
       home: const SplashScreen(),
     );
   }

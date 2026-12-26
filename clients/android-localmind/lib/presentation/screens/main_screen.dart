@@ -1,6 +1,6 @@
 /// Main screen with bottom navigation.
 ///
-/// Seven destinations. Chat and the model list are separate because picking a
+/// Nine destinations. Chat and the model list are separate because picking a
 /// model is a settings-shaped task, while Memory and Activity are read-mostly.
 import 'package:flutter/material.dart';
 
@@ -12,6 +12,8 @@ import 'settings_screen.dart';
 import 'tools_screen.dart';
 import 'screen_agent_screen.dart';
 import 'terminal_screen.dart';
+import 'jarvis_control_screen.dart';
+import 'github_screen.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -30,6 +32,8 @@ class _MainScreenState extends State<MainScreen> {
     ChatScreen(),
     ScreenAgentScreen(),
     TerminalScreen(),
+    JarvisControlScreen(),
+    GitHubScreen(),
     MemoryScreen(),
     ToolsScreen(),
     ActivityScreen(),
@@ -81,6 +85,16 @@ class _MainScreenState extends State<MainScreen> {
               icon: Icon(Icons.terminal_outlined),
               selectedIcon: Icon(Icons.terminal),
               label: 'الطرفية',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.tune_outlined),
+              selectedIcon: Icon(Icons.tune),
+              label: 'جارفس',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.code_outlined),
+              selectedIcon: Icon(Icons.code),
+              label: 'GitHub',
             ),
             NavigationDestination(
               icon: Icon(Icons.psychology_outlined),

@@ -24,6 +24,20 @@ folder selected by the user with Android's document picker. The selected folder
 is granted persistently; it can be revoked from the app. Write and delete tools
 ask for confirmation before changing the project.
 
+## GitHub repositories
+
+Jarvis can clone public or private GitHub repositories inside app-private
+storage. A fine-grained personal access token is optional and stored in Android
+Keystore-backed secure storage. Jarvis can list repository files, read them,
+and show Git status. Editing or deleting repository files requires confirmation.
+
+## Jarvis interface and memory
+
+The Jarvis control center allows Arabic voice, notification, theme accent,
+layout density, and learning preferences. Interface changes update the app
+live. Learning is opt-in and stores approved lessons locally. Jarvis asks before
+saving a mistake as a lesson and before applying interface or file changes.
+
 ## Jarvis terminal sandbox
 
 The app includes a built-in terminal screen. Commands run in app-private

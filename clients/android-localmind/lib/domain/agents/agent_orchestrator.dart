@@ -30,6 +30,7 @@ import '../../core/utils/log.dart';
 import '../../data/services/llm_service.dart';
 import '../../data/tools/tool_permission_store.dart';
 import '../../data/tools/tool_registry.dart';
+import '../../data/services/jarvis_memory_service.dart';
 import '../models/models.dart';
 import '../models/tool_result.dart';
 
@@ -66,11 +67,15 @@ class AgentOrchestrator {
     List<MemoryEntry>? relevantMemories,
     ToolConfirmer? confirm,
   }) async {
-    final memoryContext =
+    final learned = await JarvisMemoryService.instance.readContext();
+    final baseMemoryContext =
         (relevantMemories != null && relevantMemories.isNotEmpty)
         ? '\n\nRelevant past memories:\n'
               '${relevantMemories.map((m) => m.content).join('\n')}'
         : '';
+    final learningContext =
+        learned.isEmpty ? '' : '\n\nJarvis learned lessons:\n$learned';
+    final memoryContext = '$baseMemoryContext$learningContext';
 
     // One planner call. If it decides no tools are needed we answer directly,
     // which keeps the common path to a single LLM call.

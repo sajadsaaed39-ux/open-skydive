@@ -60,10 +60,20 @@ class AppTheme {
   /// surfaces are stepped (`background < surface < surfaceHigh`) instead of
   /// relying on elevation shadows, because shadows on near-black are invisible
   /// and elevation then carries no information.
-  static ThemeData get dark {
+  static ThemeData get dark => darkFor(accent: 'blue', density: 'comfortable');
+
+  static ThemeData darkFor({
+    required String accent,
+    required String density,
+  }) {
+    final seed = switch (accent) {
+      'cyan' => const Color(0xFF26C6DA),
+      'violet' => const Color(0xFF8B5CF6),
+      _ => const Color(0xFF4285F4),
+    };
     final scheme =
         ColorScheme.fromSeed(
-          seedColor: _seed,
+          seedColor: seed,
           brightness: Brightness.dark,
         ).copyWith(
           primary: _seed,
@@ -85,6 +95,9 @@ class AppTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: AppColors.background,
       textTheme: text,
+      visualDensity: density == 'compact'
+          ? const VisualDensity(horizontal: -1, vertical: -1)
+          : VisualDensity.standard,
 
       // ------------------------------------------------------------- chrome
       appBarTheme: AppBarTheme(

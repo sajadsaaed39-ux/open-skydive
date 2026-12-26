@@ -17,12 +17,17 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import org.eclipse.jgit.api.CloneCommand
+import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.transport.URIish
+import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
 
 class MainActivity : FlutterActivity() {
     private val secureScreenChannel = "com.localmind.localmind/secure_screen"
     private val screenAgentChannel = "com.localmind.localmind/screen_agent"
     private val workspaceChannel = "com.localmind.localmind/workspace"
     private val terminalChannel = "com.localmind.localmind/terminal"
+    private val githubChannel = "com.localmind.localmind/github"
     private val workspaceRequestCode = 44001
     private var workspacePickerResult: MethodChannel.Result? = null
     private val terminalExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -213,6 +218,88 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, githubChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "clone" -> {
+                        val repo = call.argument<String>("repo")
+                        val token = call.argument<String>("token")
+                        terminalExecutor.execute {
+                            val response = try {
+                                cloneGitHubRepository(repo, token)
+                            } catch (error: Throwable) {
+                                mapOf(
+                                    "ok" to false,
+                                    "path" to "",
+                                    "message" to (error.message ?: "تعذر استنساخ المستودع."),
+                                )
+                            }
+                            runOnUiThread { result.success(response) }
+                        }
+                    }
+                    "listRepos" -> {
+                        try {
+                            result.success(listGitHubRepositories())
+                        } catch (error: Throwable) {
+                            result.error("github", error.message, null)
+                        }
+                    }
+                    "listFiles" -> {
+                        val repo = call.argument<String>("repo")
+                        try {
+                            result.success(listGitHubRepositoryFiles(repo))
+                        } catch (error: Throwable) {
+                            result.error("github", error.message, null)
+                        }
+                    }
+                    "readFile" -> {
+                        val repo = call.argument<String>("repo")
+                        val path = call.argument<String>("path")
+                        try {
+                            result.success(readGitHubRepositoryFile(repo, path))
+                        } catch (error: Throwable) {
+                            result.error("github", error.message, null)
+                        }
+                    }
+                    "writeFile" -> {
+                        val repo = call.argument<String>("repo")
+                        val path = call.argument<String>("path")
+                        val content = call.argument<String>("content")
+                        try {
+                            result.success(writeGitHubRepositoryFile(repo, path, content))
+                        } catch (error: Throwable) {
+                            result.error("github", error.message, null)
+                        }
+                    }
+                    "deleteFile" -> {
+                        val repo = call.argument<String>("repo")
+                        val path = call.argument<String>("path")
+                        try {
+                            result.success(deleteGitHubRepositoryFile(repo, path))
+                        } catch (error: Throwable) {
+                            result.error("github", error.message, null)
+                        }
+                    }
+                    "status" -> {
+                        val repo = call.argument<String>("repo")
+                        try {
+                            result.success(gitHubRepositoryStatus(repo))
+                        } catch (error: Throwable) {
+                            result.error("github", error.message, null)
+                        }
+                    }
+                    "deleteRepo" -> {
+                        val repo = call.argument<String>("repo")
+                        try {
+                            result.success(deleteGitHubRepository(repo))
+                        } catch (error: Throwable) {
+                            result.error("github", error.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -325,6 +412,196 @@ class MainActivity : FlutterActivity() {
         if (path.isNullOrBlank()) throw IllegalArgumentException("مسار الملف مطلوب.")
         val document = findDocument(path, false)
         return document.delete()
+    }
+
+    private fun githubRepositoriesDirectory(): File {
+        val directory = File(filesDir, "jarvis_repositories")
+        if (!directory.exists()) directory.mkdirs()
+        return directory
+    }
+
+    private fun parseGitHubRepository(repo: String?): Pair<String, String> {
+        if (repo.isNullOrBlank()) throw IllegalArgumentException("أدخل رابط GitHub أو owner/repo.")
+        var value = repo.trim().removeSuffix("/")
+        if (value.startsWith("git@github.com:")) {
+            value = value.substringAfter("git@github.com:")
+        } else if (value.startsWith("https://github.com/")) {
+            value = value.substringAfter("https://github.com/")
+        } else if (value.startsWith("http://github.com/")) {
+            value = value.substringAfter("http://github.com/")
+        } else if (!value.contains("://")) {
+            value = value
+        } else {
+            throw IllegalArgumentException("يسمح فقط بـ GitHub أو روابط HTTPS.")
+        }
+        value = value.removeSuffix(".git")
+        val parts = value.trim('/').split("/")
+        if (parts.size != 2 ||
+            parts.any { it.isBlank() } ||
+            parts.any { it.any { char -> !char.isLetterOrDigit() && char !in "-_.'" } }
+        ) {
+            throw IllegalArgumentException("صيغة المستودع يجب أن تكون owner/repo أو رابط GitHub صالح.")
+        }
+        return parts[0] to parts[1]
+    }
+
+    private fun gitHubRepositoryDirectory(repo: String?): File {
+        val (owner, name) = parseGitHubRepository(repo)
+        val directory = File(githubRepositoriesDirectory(), "$owner/$name")
+        directory.parentFile?.mkdirs()
+        return directory
+    }
+
+    private fun cloneGitHubRepository(repo: String?, token: String?): Map<String, Any> {
+        val (owner, name) = parseGitHubRepository(repo)
+        val destination = gitHubRepositoryDirectory(repo)
+        val url = "https://github.com/$owner/$name.git"
+        val credentials = token?.trim().orEmpty()
+
+        if (destination.exists() && File(destination, ".git").exists()) {
+            Git.open(destination).use { git ->
+                val status = git.status().call()
+                val branch = git.repository.branch
+                if (status.hasUncommittedChanges()) {
+                    return mapOf(
+                        "ok" to false,
+                        "path" to destination.absolutePath,
+                        "message" to "المستودع موجود ولديه تعديلات غير ملتزم بها. لم يُستبدل.",
+                    )
+                }
+                val pull = git.pull().apply {
+                    if (credentials.isNotEmpty()) {
+                        setCredentialsProvider(
+                            UsernamePasswordCredentialsProvider("x-access-token", credentials)
+                        )
+                    }
+                }.call()
+                return mapOf(
+                    "ok" to pull.isSuccessful,
+                    "path" to destination.absolutePath,
+                    "message" to "تم تحديث مستودع $owner/$name على فرع ${branch ?: \"الرئيسي\"}.",
+                )
+            }
+        }
+
+        val clone = Git.cloneRepository()
+            .setURI(url)
+            .setDirectory(destination)
+            .setCloneAllBranches(false)
+        if (credentials.isNotEmpty()) {
+            clone.setCredentialsProvider(
+                UsernamePasswordCredentialsProvider("x-access-token", credentials)
+            )
+        }
+        clone.call().use { git ->
+            val branch = git.repository.branch
+            return mapOf(
+                "ok" to true,
+                "path" to destination.absolutePath,
+                "message" to "تم استنساخ $owner/$name على فرع ${branch ?: \"الرئيسي\"}.",
+            )
+        }
+    }
+
+    private fun listGitHubRepositories(): List<String> {
+        val root = githubRepositoriesDirectory()
+        val result = mutableListOf<String>()
+        root.listFiles()?.forEach { owner ->
+            if (owner.isDirectory) {
+                owner.listFiles()?.forEach { repo ->
+                    if (repo.isDirectory && File(repo, ".git").exists()) {
+                        result.add("${owner.name}/${repo.name}")
+                    }
+                }
+            }
+        }
+        return result.sorted()
+    }
+
+    private fun safeRepositoryRelativePath(path: String?): String {
+        if (path.isNullOrBlank()) throw IllegalArgumentException("مسار الملف مطلوب.")
+        val safe = path.replace('\\', '/')
+            .trim('/')
+            .split('/')
+            .filter { it.isNotBlank() && it != "." && it != ".." }
+        if (safe.isEmpty()) throw IllegalArgumentException("مسار الملف غير صالح.")
+        return safe.joinToString("/")
+    }
+
+    private fun gitHubRepositoryFile(repo: String?, path: String?, create: Boolean): File {
+        val root = gitHubRepositoryDirectory(repo)
+        if (!root.exists()) throw IllegalArgumentException("المستودع غير مستنسخ.")
+        val relative = safeRepositoryRelativePath(path)
+        val file = File(root, relative)
+        val canonicalRoot = root.canonicalFile
+        val canonicalFile = file.canonicalFile
+        if (canonicalFile != canonicalRoot && !canonicalFile.path.startsWith(canonicalRoot.path + File.separator)) {
+            throw IllegalArgumentException("المسار خارج المستودع.")
+        }
+        if (!create && !file.exists()) throw IllegalArgumentException("الملف غير موجود: $relative")
+        if (create) {
+            file.parentFile?.mkdirs()
+            if (!file.exists()) file.createNewFile()
+        }
+        return file
+    }
+
+    private fun listGitHubRepositoryFiles(repo: String?): List<String> {
+        val root = gitHubRepositoryDirectory(repo)
+        if (!root.exists()) throw IllegalArgumentException("المستودع غير مستنسخ.")
+        val result = mutableListOf<String>()
+        fun visit(directory: File, prefix: String) {
+            if (result.size >= 500) return
+            for (child in directory.listFiles().orEmpty()) {
+                val name = child.name
+                val relative = if (prefix.isEmpty()) name else "$prefix/$name"
+                if (name == ".git") continue
+                if (child.isDirectory) visit(child, relative) else result.add(relative)
+            }
+        }
+        visit(root, "")
+        return result.sorted()
+    }
+
+    private fun readGitHubRepositoryFile(repo: String?, path: String?): String {
+        val file = gitHubRepositoryFile(repo, path, false)
+        if (!file.isFile) throw IllegalArgumentException("المسار ليس ملفًا.")
+        val bytes = file.readBytes()
+        if (bytes.size > 1024 * 1024) throw IllegalStateException("الملف أكبر من 1 ميجابايت.")
+        return bytes.toString(Charsets.UTF_8)
+    }
+
+    private fun writeGitHubRepositoryFile(repo: String?, path: String?, content: String?): Boolean {
+        if (content == null) throw IllegalArgumentException("محتوى الملف مطلوب.")
+        if (content.length > 1024 * 1024) throw IllegalStateException("المحتوى أكبر من 1 ميجابايت.")
+        val file = gitHubRepositoryFile(repo, path, true)
+        file.writeText(content, Charsets.UTF_8)
+        return true
+    }
+
+    private fun deleteGitHubRepositoryFile(repo: String?, path: String?): Boolean =
+        gitHubRepositoryFile(repo, path, false).delete()
+
+    private fun gitHubRepositoryStatus(repo: String?): Map<String, Any> {
+        val root = gitHubRepositoryDirectory(repo)
+        if (!root.exists()) throw IllegalArgumentException("المستودع غير مستنسخ.")
+        Git.open(root).use { git ->
+            val status = git.status().call()
+            return mapOf(
+                "branch" to (git.repository.branch ?: "غير معروف"),
+                "modified" to status.modified.sorted(),
+                "added" to status.added.sorted(),
+                "removed" to status.removed.sorted(),
+                "untracked" to status.untracked.sorted(),
+                "conflicting" to status.conflicting.sorted(),
+            )
+        }
+    }
+
+    private fun deleteGitHubRepository(repo: String?): Boolean {
+        val root = gitHubRepositoryDirectory(repo)
+        if (!root.exists()) return false
+        return root.deleteRecursively()
     }
 
     private fun terminalDirectory(): File {

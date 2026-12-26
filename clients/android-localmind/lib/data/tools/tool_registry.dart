@@ -27,6 +27,8 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../domain/models/tool_result.dart';
 import '../services/llm_service.dart';
 import '../services/workspace_service.dart';
+import '../services/github_repository_service.dart';
+import '../services/jarvis_interface_service.dart';
 
 class ToolRegistry {
   static final ToolRegistry _instance = ToolRegistry._internal();
@@ -185,6 +187,119 @@ class ToolRegistry {
 
     add(
       ToolDefinition(
+        name: 'clone_github_repo',
+        description:
+            'Clone an open or private GitHub repository into Jarvis local repository storage.',
+        parameters: {
+          'repo': {
+            'type': 'string',
+            'description': 'owner/repo or https://github.com/owner/repo',
+          },
+        },
+        required: ['repo'],
+        implemented: true,
+      ),
+    );
+
+    add(
+      ToolDefinition(
+        name: 'list_github_repos',
+        description: 'List GitHub repositories already cloned by Jarvis.',
+        parameters: {},
+        required: const [],
+        implemented: true,
+      ),
+    );
+
+    add(
+      ToolDefinition(
+        name: 'list_github_files',
+        description: 'List files in a cloned GitHub repository.',
+        parameters: {
+          'repo': {'type': 'string', 'description': 'owner/repo'},
+        },
+        required: ['repo'],
+        implemented: true,
+      ),
+    );
+
+    add(
+      ToolDefinition(
+        name: 'read_github_file',
+        description: 'Read a text file from a cloned GitHub repository.',
+        parameters: {
+          'repo': {'type': 'string', 'description': 'owner/repo'},
+          'path': {'type': 'string', 'description': 'Relative repository path'},
+        },
+        required: ['repo', 'path'],
+        implemented: true,
+      ),
+    );
+
+    add(
+      ToolDefinition(
+        name: 'write_github_file',
+        description:
+            'Update or create a text file in a cloned GitHub repository. Requires user confirmation.',
+        parameters: {
+          'repo': {'type': 'string', 'description': 'owner/repo'},
+          'path': {'type': 'string', 'description': 'Relative repository path'},
+          'content': {'type': 'string', 'description': 'Complete file content'},
+        },
+        required: ['repo', 'path', 'content'],
+        implemented: true,
+      ),
+    );
+
+    add(
+      ToolDefinition(
+        name: 'delete_github_file',
+        description:
+            'Delete a file from a cloned GitHub repository. Requires user confirmation.',
+        parameters: {
+          'repo': {'type': 'string', 'description': 'owner/repo'},
+          'path': {'type': 'string', 'description': 'Relative repository path'},
+        },
+        required: ['repo', 'path'],
+        implemented: true,
+      ),
+    );
+
+    add(
+      ToolDefinition(
+        name: 'github_status',
+        description: 'Read branch and changed-file status for a cloned GitHub repository.',
+        parameters: {
+          'repo': {'type': 'string', 'description': 'owner/repo'},
+        },
+        required: ['repo'],
+        implemented: true,
+      ),
+    );
+
+    add(
+      ToolDefinition(
+        name: 'set_interface_preference',
+        description:
+            'Change a Jarvis interface preference after explicit user approval.',
+        parameters: {
+          'preference': {
+            'type': 'string',
+            'description':
+                'accent, density, arabic_voice, notifications, or learning',
+          },
+          'value': {
+            'type': 'string',
+            'description': 'The selected value.',
+          },
+        },
+        required: ['preference', 'value'],
+        implemented: true,
+      ),
+    );
+
+    add(
+      ToolDefinition(
         name: 'get_location',
         description: 'Get the device current location.',
         parameters: {},
@@ -287,6 +402,22 @@ class ToolRegistry {
         return _executeWriteWorkspaceFile(params);
       case 'delete_workspace_file':
         return _executeDeleteWorkspaceFile(params);
+      case 'clone_github_repo':
+        return _executeCloneGitHubRepo(params);
+      case 'list_github_repos':
+        return _executeListGitHubRepos();
+      case 'list_github_files':
+        return _executeListGitHubFiles(params);
+      case 'read_github_file':
+        return _executeReadGitHubFile(params);
+      case 'write_github_file':
+        return _executeWriteGitHubFile(params);
+      case 'delete_github_file':
+        return _executeDeleteGitHubFile(params);
+      case 'github_status':
+        return _executeGitHubStatus(params);
+      case 'set_interface_preference':
+        return _executeSetInterfacePreference(params);
       default:
         return ToolResult.unsupported('No implementation for "$toolName".');
     }
@@ -366,6 +497,194 @@ class ToolRegistry {
     } catch (error) {
       return ToolResult.failed('Could not delete ${path.trim()}: $error');
     }
+  }
+
+  Future<ToolResult> _executeCloneGitHubRepo(
+    Map<String, dynamic> params,
+  ) async {
+    final repo = params['repo'] as String?;
+    if (repo == null || repo.trim().isEmpty) {
+      return ToolResult.failed('clone_github_repo requires "repo".');
+    }
+    final result =
+        await GitHubRepositoryService.instance.clone(repo.trim());
+    return result.ok
+        ? ToolResult.success(result.message, data: {'path': result.path})
+        : ToolResult.failed(result.message);
+  }
+
+  Future<ToolResult> _executeListGitHubRepos() async {
+    final repos = await GitHubRepositoryService.instance.listRepositories();
+    return ToolResult.success(
+      'Found ${repos.length} cloned GitHub repository/repositories.',
+      data: {'repos': repos},
+    );
+  }
+
+  Future<ToolResult> _executeListGitHubFiles(
+    Map<String, dynamic> params,
+  ) async {
+    final repo = params['repo'] as String?;
+    if (repo == null || repo.trim().isEmpty) {
+      return ToolResult.failed('list_github_files requires "repo".');
+    }
+    final files =
+        await GitHubRepositoryService.instance.listFiles(repo.trim());
+    return ToolResult.success(
+      'Listed ${files.length} file(s).',
+      data: {'files': files},
+    );
+  }
+
+  Future<ToolResult> _executeReadGitHubFile(
+    Map<String, dynamic> params,
+  ) async {
+    final repo = params['repo'] as String?;
+    final path = params['path'] as String?;
+    if (repo == null ||
+        repo.trim().isEmpty ||
+        path == null ||
+        path.trim().isEmpty) {
+      return ToolResult.failed(
+        'read_github_file requires "repo" and "path".',
+      );
+    }
+    try {
+      final content =
+          await GitHubRepositoryService.instance.readFile(repo.trim(), path.trim());
+      return ToolResult.success(
+        'Read ${path.trim()}.',
+        data: {'path': path.trim(), 'content': content},
+      );
+    } catch (error) {
+      return ToolResult.failed('Could not read GitHub file: $error');
+    }
+  }
+
+  Future<ToolResult> _executeWriteGitHubFile(
+    Map<String, dynamic> params,
+  ) async {
+    final repo = params['repo'] as String?;
+    final path = params['path'] as String?;
+    final content = params['content'] as String?;
+    if (repo == null ||
+        repo.trim().isEmpty ||
+        path == null ||
+        path.trim().isEmpty ||
+        content == null ||
+        content.isEmpty) {
+      return ToolResult.failed(
+        'write_github_file requires "repo", "path", and "content".',
+      );
+    }
+    try {
+      await GitHubRepositoryService.instance.writeFile(
+        repo.trim(),
+        path.trim(),
+        content,
+      );
+      return ToolResult.success(
+        'Updated ${path.trim()} in the cloned GitHub repository.',
+        data: {'repo': repo.trim(), 'path': path.trim()},
+      );
+    } catch (error) {
+      return ToolResult.failed('Could not update GitHub file: $error');
+    }
+  }
+
+  Future<ToolResult> _executeDeleteGitHubFile(
+    Map<String, dynamic> params,
+  ) async {
+    final repo = params['repo'] as String?;
+    final path = params['path'] as String?;
+    if (repo == null ||
+        repo.trim().isEmpty ||
+        path == null ||
+        path.trim().isEmpty) {
+      return ToolResult.failed(
+        'delete_github_file requires "repo" and "path".',
+      );
+    }
+    final deleted = await GitHubRepositoryService.instance.deleteFile(
+      repo.trim(),
+      path.trim(),
+    );
+    return deleted
+        ? ToolResult.success(
+            'Deleted ${path.trim()}.',
+            data: {'repo': repo.trim(), 'path': path.trim()},
+          )
+        : ToolResult.failed('Could not delete ${path.trim()}.');
+  }
+
+  Future<ToolResult> _executeGitHubStatus(
+    Map<String, dynamic> params,
+  ) async {
+    final repo = params['repo'] as String?;
+    if (repo == null || repo.trim().isEmpty) {
+      return ToolResult.failed('github_status requires "repo".');
+    }
+    final status =
+        await GitHubRepositoryService.instance.status(repo.trim());
+    return ToolResult.success(
+      'Git branch ${status.branch}: ${status.modified.length} modified, '
+      '${status.untracked.length} untracked.',
+      data: {
+        'branch': status.branch,
+        'modified': status.modified,
+        'added': status.added,
+        'removed': status.removed,
+        'untracked': status.untracked,
+        'conflicting': status.conflicting,
+      },
+    );
+  }
+
+  Future<ToolResult> _executeSetInterfacePreference(
+    Map<String, dynamic> params,
+  ) async {
+    final preference = (params['preference'] as String?)?.trim();
+    final value = (params['value'] as String?)?.trim();
+    if (preference == null ||
+        preference.isEmpty ||
+        value == null ||
+        value.isEmpty) {
+      return ToolResult.failed(
+        'set_interface_preference requires "preference" and "value".',
+      );
+    }
+    final interface = JarvisInterfaceService.instance;
+    switch (preference) {
+      case 'accent':
+        if (!['blue', 'cyan', 'violet'].contains(value)) {
+          return ToolResult.failed('Unsupported accent: $value');
+        }
+        await interface.setAccent(value);
+        break;
+      case 'density':
+        if (!['comfortable', 'compact'].contains(value)) {
+          return ToolResult.failed('Unsupported density: $value');
+        }
+        await interface.setDensity(value);
+        break;
+      case 'arabic_voice':
+        await interface.setArabicVoice(value == 'true');
+        break;
+      case 'notifications':
+        await interface.setNotifications(value == 'true');
+        break;
+      case 'learning':
+        await interface.setLearning(value == 'true');
+        break;
+      default:
+        return ToolResult.failed(
+          'Unknown interface preference: $preference',
+        );
+    }
+    return ToolResult.success(
+      'Updated the Jarvis interface preference $preference.',
+      data: {'preference': preference, 'value': value},
+    );
   }
 
   Future<ToolResult> _executeWebSearch(Map<String, dynamic> params) async {

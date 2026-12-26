@@ -177,4 +177,5 @@ flutter {
 
 dependencies {
     implementation "androidx.documentfile:documentfile:1.0.1"
+    implementation "org.eclipse.jgit:org.eclipse.jgit:6.10.0.202406032230-r"
 }
