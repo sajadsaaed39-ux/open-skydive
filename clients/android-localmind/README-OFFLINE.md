@@ -23,3 +23,12 @@ Jarvis can read, edit, create, and delete text files only inside a project
 folder selected by the user with Android's document picker. The selected folder
 is granted persistently; it can be revoked from the app. Write and delete tools
 ask for confirmation before changing the project.
+
+## Jarvis terminal sandbox
+
+The app includes a built-in terminal screen. Commands run in app-private
+`files/jarvis_terminal`, not as a privileged shell. It includes stop/reset
+controls and output history. Commands that attempt to reboot, switch users,
+mount storage, or recursively delete broad filesystem roots are refused. The
+terminal and the selected project workspace are separate: project edits use the
+document permission and require confirmation.

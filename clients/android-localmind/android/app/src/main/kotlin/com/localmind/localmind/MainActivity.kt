@@ -13,13 +13,20 @@ import androidx.documentfile.provider.DocumentFile
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private val secureScreenChannel = "com.localmind.localmind/secure_screen"
     private val screenAgentChannel = "com.localmind.localmind/screen_agent"
     private val workspaceChannel = "com.localmind.localmind/workspace"
+    private val terminalChannel = "com.localmind.localmind/terminal"
     private val workspaceRequestCode = 44001
     private var workspacePickerResult: MethodChannel.Result? = null
+    private val terminalExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private var terminalProcess: Process? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -165,6 +172,47 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, terminalChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "execute" -> {
+                        val command = call.argument<String>("command")
+                        if (command.isNullOrBlank()) {
+                            result.success(
+                                mapOf(
+                                    "ok" to false,
+                                    "exitCode" to -1,
+                                    "output" to "الأمر فارغ.",
+                                )
+                            )
+                        } else {
+                            terminalExecutor.execute {
+                                val response = executeInSandbox(command)
+                                runOnUiThread { result.success(response) }
+                            }
+                        }
+                    }
+                    "stop" -> {
+                        terminalProcess?.destroyForcibly()
+                        terminalProcess = null
+                        result.success(true)
+                    }
+                    "reset" -> {
+                        try {
+                            val sandbox = terminalDirectory()
+                            sandbox.listFiles()?.forEach { child ->
+                                if (child.isDirectory) child.deleteRecursively() else child.delete()
+                            }
+                            result.success(true)
+                        } catch (error: Throwable) {
+                            result.error("terminal", error.message, null)
+                        }
+                    }
+                    "getDirectory" -> result.success(terminalDirectory().absolutePath)
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -277,6 +325,86 @@ class MainActivity : FlutterActivity() {
         if (path.isNullOrBlank()) throw IllegalArgumentException("مسار الملف مطلوب.")
         val document = findDocument(path, false)
         return document.delete()
+    }
+
+    private fun terminalDirectory(): File {
+        val directory = File(filesDir, "jarvis_terminal")
+        if (!directory.exists()) directory.mkdirs()
+        return directory
+    }
+
+    private fun executeInSandbox(command: String): Map<String, Any> {
+        val sandbox = terminalDirectory()
+        val normalized = command.trim()
+        val blockedRoots = listOf(
+            "sudo ", "su ", "mount ", "umount ",
+            "rm -rf /", "rm -rf /*", "rm -rf .", "rm -rf ..",
+            "reboot", "shutdown", "mkfs", "dd ",
+        )
+        if (blockedRoots.any { normalized.startsWith(it) }) {
+            return mapOf(
+                "ok" to false,
+                "exitCode" to -1,
+                "output" to "تم حظر الأمر داخل صندوق Jarvis للأمان.",
+            )
+        }
+
+        return try {
+            val processBuilder = ProcessBuilder("/system/bin/sh", "-c", normalized)
+                .directory(sandbox)
+                .redirectErrorStream(true)
+            processBuilder.environment()["PATH"] =
+                "/system/bin:/system/product/bin:/data/local/tmp"
+            val process = processBuilder.start()
+            terminalProcess = process
+
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(4096)
+            val deadline = System.currentTimeMillis() + 30_000
+            var exitCode: Int
+            process.inputStream.use { input ->
+                while (true) {
+                    val remaining = deadline - System.currentTimeMillis()
+                    if (remaining <= 0) {
+                        process.destroyForcibly()
+                        break
+                    }
+                    val available = try {
+                        input.available()
+                    } catch (_: Throwable) {
+                        0
+                    }
+                    if (available > 0) {
+                        val count = input.read(buffer)
+                        if (count <= 0) break
+                        if (output.size() + count <= 64 * 1024) {
+                            output.write(buffer, 0, count)
+                        }
+                    } else {
+                        if (!process.isAlive) break
+                        Thread.sleep(20)
+                    }
+                }
+            }
+            exitCode = try {
+                process.waitFor()
+            } catch (_: Throwable) {
+                -1
+            }
+            terminalProcess = null
+            mapOf(
+                "ok" to exitCode == 0,
+                "exitCode" to exitCode,
+                "output" to output.toString(Charsets.UTF_8.name()),
+            )
+        } catch (error: Throwable) {
+            terminalProcess = null
+            mapOf(
+                "ok" to false,
+                "exitCode" to -1,
+                "output" to "تعذر تشغيل الطرفية: ${error.message}",
+            )
+        }
     }
 
     private fun applySecure(enabled: Boolean) {
