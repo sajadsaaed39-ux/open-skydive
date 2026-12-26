@@ -133,8 +133,8 @@ class ModelCatalog {
 
   static const LocalModel qwen15b = LocalModel(
     id: 'qwen2.5-1.5b-instruct-q4_k_m',
-    displayName: 'Qwen2.5 1.5B Instruct',
-    description: 'Best quality. Needs more RAM and a faster phone.',
+    displayName: 'Qwen2.5 1.5B Coder',
+    description: 'Strong local coding and reasoning model. Good balance for 6-8 GB phones.',
     kind: ModelKind.llm,
     fileName: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
     url: 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf',
@@ -295,8 +295,8 @@ class ModelCatalog {
     return null;
   }
 
-  /// Default chat model (smallest that still does tool calls well).
-  static const LocalModel defaultLlm = qwen05b;
+  /// Default chat/coding model for the Jarvis build.
+  static const LocalModel defaultLlm = qwen15b;
 
   /// Whether this build can actually serve [m].
   ///
