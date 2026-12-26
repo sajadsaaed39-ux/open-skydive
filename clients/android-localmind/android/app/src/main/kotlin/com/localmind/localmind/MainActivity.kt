@@ -183,7 +183,7 @@ class MainActivity : FlutterActivity() {
                         val command = call.argument<String>("command")
                         if (command.isNullOrBlank()) {
                             result.success(
-                                mapOf(
+                                mapOf<String, Any>(
                                     "ok" to false,
                                     "exitCode" to -1,
                                     "output" to "الأمر فارغ.",
@@ -226,7 +226,7 @@ class MainActivity : FlutterActivity() {
                             val response = try {
                                 cloneGitHubRepository(repo, token)
                             } catch (error: Throwable) {
-                                mapOf(
+                                mapOf<String, Any>(
                                     "ok" to false,
                                     "path" to "",
                                     "message" to (error.message ?: "تعذر استنساخ المستودع."),
@@ -415,7 +415,7 @@ class MainActivity : FlutterActivity() {
             "rm -rf /", "rm -rf /*", "reboot", "shutdown", "mkfs", "dd ",
         )
         if (blocked.any { normalized.startsWith(it) }) {
-            return mapOf(
+            return mapOf<String, Any>(
                 "ok" to false,
                 "exitCode" to -1,
                 "output" to "تم حظر الأمر داخل صندوق Jarvis للأمان.",
@@ -436,14 +436,14 @@ class MainActivity : FlutterActivity() {
                 -1
             }
             terminalProcess = null
-            mapOf(
+            mapOf<String, Any>(
                 "ok" to exitCode == 0,
                 "exitCode" to exitCode,
                 "output" to output,
             )
         } catch (error: Throwable) {
             terminalProcess = null
-            mapOf(
+            mapOf<String, Any>(
                 "ok" to false,
                 "exitCode" to -1,
                 "output" to "تعذر تشغيل الطرفية: ${error.message}",
@@ -495,7 +495,7 @@ class MainActivity : FlutterActivity() {
             Git.open(destination).use { git ->
                 val status = git.status().call()
                 if (status.hasUncommittedChanges()) {
-                    return mapOf(
+                    return mapOf<String, Any>(
                         "ok" to false,
                         "path" to destination.absolutePath,
                         "message" to "المستودع موجود ولديه تعديلات غير ملتزم بها.",
@@ -508,7 +508,7 @@ class MainActivity : FlutterActivity() {
                         )
                     }
                 }.call()
-                return mapOf(
+                return mapOf<String, Any>(
                     "ok" to pull.isSuccessful,
                     "path" to destination.absolutePath,
                     "message" to "تم تحديث مستودع $owner/$name.",
@@ -526,7 +526,7 @@ class MainActivity : FlutterActivity() {
             )
         }
         clone.call().use {
-            return mapOf(
+            return mapOf<String, Any>(
                 "ok" to true,
                 "path" to destination.absolutePath,
                 "message" to "تم استنساخ $owner/$name.",
@@ -612,7 +612,7 @@ class MainActivity : FlutterActivity() {
         if (!root.exists()) throw IllegalArgumentException("المستودع غير مستنسخ.")
         Git.open(root).use { git ->
             val status = git.status().call()
-            return mapOf(
+            return mapOf<String, Any>(
                 "branch" to (git.repository.branch ?: "غير معروف"),
                 "modified" to status.modified.sorted(),
                 "added" to status.added.sorted(),
