@@ -1,0 +1,58 @@
+name: Android Offline APK
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "clients/android-localmind/**"
+      - ".github/workflows/android-offline-apk.yml"
+  pull_request:
+    paths:
+      - "clients/android-localmind/**"
+      - ".github/workflows/android-offline-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-offline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build-localmind-apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@dce6fd18e4e2f1f9160041ef1d1949010143672a # main 2026-12-26
+        with:
+          flutter-version: "3.47.7"
+          channel: stable
+          cache: true
+      - name: Install Vulkan shader tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends glslc spirv-tools libvulkan-dev
+      - name: Resolve LocalMind dependencies
+        working-directory: clients/android-localmind
+        run: flutter pub get
+      - name: Patch native_llama Vulkan support
+        working-directory: clients/android-localmind
+        run: python3 scripts/patch_native_llama.py
+      - name: Build offline APK
+        working-directory: clients/android-localmind
+        run: flutter build apk --release --target-platform android-arm64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openskydive-offline-android-${{ github.sha }}
+          path: clients/android-localmind/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
