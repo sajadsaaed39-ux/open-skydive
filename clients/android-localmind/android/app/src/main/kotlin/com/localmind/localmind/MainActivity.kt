@@ -437,7 +437,7 @@ class MainActivity : FlutterActivity() {
             }
             terminalProcess = null
             mapOf<String, Any>(
-                "ok" to exitCode == 0,
+                "ok" to (exitCode == 0),
                 "exitCode" to exitCode,
                 "output" to output,
             )
@@ -509,7 +509,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }.call()
                 return mapOf<String, Any>(
-                    "ok" to pull.isSuccessful,
+                        "ok" to (pull.isSuccessful),
                     "path" to destination.absolutePath,
                     "message" to "تم تحديث مستودع $owner/$name.",
                 )
